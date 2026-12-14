@@ -22,6 +22,44 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
+// Bannerfall Tactics — offline dossier gate, rewritten for the resubmission check.
+// Runs before packaging: entry page, size, title, offline assets, screenshots.
+import { readFileSync as readGateFile, statSync as statGateFile } from 'node:fs';
+const gateEntryPath = join(here, 'game', 'index.html');
+const gateShotsPath = join(here, 'screenshots');
+const gateMinimumBytes = 20000;
+const gateExpectedShots = 4;
+function stopAtGate(message) {
+  console.error('[bannerfall gate] ' + message);
+  process.exit(1);
+}
+if (!existsSync(gateEntryPath)) {
+  stopAtGate('game/index.html is missing, so there is nothing to package');
+}
+const gateEntryBytes = statGateFile(gateEntryPath).size;
+if (gateEntryBytes < gateMinimumBytes) {
+  stopAtGate('game/index.html weighs ' + gateEntryBytes + ' bytes, below the 20000 byte floor');
+}
+const gateEntryMarkup = readGateFile(gateEntryPath, 'utf8');
+if (!gateEntryMarkup.includes('<title>Bannerfall Tactics')) {
+  stopAtGate('the document title must open with Bannerfall Tactics');
+}
+const gateRemoteAsset = /<(?:script|link)\b[^>]*(?:src|href)\s*=\s*["'](?:https?:)?\/\//i;
+if (gateRemoteAsset.test(gateEntryMarkup)) {
+  stopAtGate('a remote script or link slipped in; the bundle has to work fully offline');
+}
+if (!existsSync(gateShotsPath)) {
+  stopAtGate('screenshots folder not found next to the game folder');
+}
+const gateShotFiles = readdirSync(gateShotsPath).filter((entryName) =>
+  /\.(?:png|jpe?g)$/i.test(entryName),
+);
+if (gateShotFiles.length !== gateExpectedShots) {
+  stopAtGate('need exactly 4 png/jpg screenshots, counted ' + gateShotFiles.length);
+}
+console.log('[bannerfall gate] preflight ok: entry ' + gateEntryBytes + ' bytes, ' + gateShotFiles.length + ' screenshots, offline bundle confirmed');
+console.log('bannerfall: packaging Bannerfall Tactics for the dossier builder');
+
 // Bannerfall Tactics: refuse to package anything but the real game.
 // The single-file build must be present and carry the Moon Gate title before copying.
 const bannerfallIndex = join(here, 'game', 'index.html');
