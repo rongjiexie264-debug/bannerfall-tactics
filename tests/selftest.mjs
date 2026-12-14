@@ -1,0 +1,30 @@
+// Offline checks: structure, no network refs, game-logic markers, main.ts packaging.
+import { readFileSync, existsSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const html = readFileSync(join(root,'game/index.html'),'utf8');
+let pass=0, fail=0;
+const ok=(n,c)=>{ c?pass++:fail++; console.log((c?'  PASS  ':'  FAIL  ')+n); };
+ok('title present', html.includes('BANNERFALL'));
+ok('no external http refs in game', !/src="http|href="http|url\(http|fetch\(|XMLHttpRequest/.test(html));
+ok('no external assets', !/<img|<link|<script src/.test(html));
+for (const s of ['TURN ORDER','Move range','Attack range','COMBAT FORECAST','enemyPlan','reachable','forecast','counter','CRIT','localStorage','AudioContext','Verdant Ford','Ashen Pass','Crownfall Keep','Warlord Vargh','Undo move','shot'])
+  ok('marker: '+s, html.includes(s));
+for (const c of ['sword','archer','mage','knight']) ok('class '+c, html.includes(c+':{'));
+ok('3 levels defined', (html.match(/name:'(Verdant|Ashen|Crownfall)/g)||[]).length===3);
+ok('maps 12 wide', [...html.matchAll(/'([.FMWB]{12})'/g)].length===27);
+const shots = readdirSync(join(root,'screenshots')).filter(f=>/\.(png|jpe?g)$/i.test(f));
+ok('3-4 screenshots', shots.length>=3 && shots.length<=4);
+for (const s of shots) ok('screenshot <256KiB: '+s, statSync(join(root,'screenshots',s)).size<262144);
+ok('vendor present', existsSync(join(root,'vendor/makefun-game.ts')));
+ok('owner.json wallet', readFileSync(join(root,'.makefun/owner.json'),'utf8').includes('C1F6RnwedEsTtFDtGy55PibbWD3pTfjDEvUzPYaUz75V'));
+ok('LICENSE MIT', readFileSync(join(root,'LICENSE'),'utf8').includes('MIT License'));
+rmSync(join(root,'out'),{recursive:true,force:true});
+const out = execFileSync('node',['main.ts'],{cwd:root,env:{...process.env,MAKEFUN_OUTPUT_DIR:'out'},encoding:'utf8'});
+ok('main.ts packaging runs', out.includes('bannerfall'));
+ok('dossier.json written', existsSync(join(root,'out/dossier.json')));
+ok('out game copied', existsSync(join(root,'out/game/index.html')));
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail?1:0);
